@@ -177,7 +177,6 @@
 </head>
 <body>
 
-<!-- LANDING -->
 <div id="landing">
   <div class="bg-grid"></div>
   <div class="glow-orb orb1"></div><div class="glow-orb orb2"></div>
@@ -189,7 +188,6 @@
   </div>
 </div>
 
-<!-- TEACHER -->
 <div id="teacher-screen" class="screen">
   <div class="topbar"><button class="back-btn" onclick="goTo('landing')">← 홈</button><span class="topbar-title">📋 문제 관리 대시보드</span><span id="q-count" style="font-size:.8rem;color:rgba(255,255,255,.4)">문제 0개</span></div>
   <div class="content">
@@ -222,7 +220,6 @@
   </div>
 </div>
 
-<!-- GAME SCREEN -->
 <div id="game-screen" class="screen">
   <div id="game-bg"></div>
   <div id="webcam-container"><video id="webcam" autoplay muted playsinline></video></div>
@@ -251,7 +248,6 @@
   <div id="cam-status">📷 초기화 중...</div>
   <button class="exit-btn" onclick="exitGame()">✕ 나가기</button>
 
-  <!-- ① 시작 안내 -->
   <div class="game-overlay" id="start-overlay">
     <div class="overlay-title">🎮 MATHMOVE</div>
     <p class="overlay-desc">손을 버블 위에 <strong>1초간 올려두면</strong> 정답으로 인식돼요!<br>카메라 없이도 마우스/터치로 플레이 가능합니다.</p>
@@ -259,7 +255,6 @@
     <button class="btn-secondary" onclick="skipToGame()">카메라 없이 시작 (마우스/터치)</button>
   </div>
 
-  <!-- ② 전신 인식 -->
   <div class="game-overlay" id="body-detect-overlay" style="display:none">
     <div class="overlay-title" style="font-size:1.5rem">📷 전신을 카메라에 맞춰주세요</div>
     <div class="body-guide" id="body-guide"><span class="body-guide-icon">🧍</span></div>
@@ -269,7 +264,6 @@
     <button class="btn-secondary" onclick="skipToGame()" style="margin-top:.5rem">건너뛰고 시작</button>
   </div>
 
-  <!-- ③ 게임 종료 -->
   <div class="game-overlay" id="end-overlay" style="display:none">
     <div style="font-size:2rem">🏆</div>
     <div class="overlay-title">게임 종료!</div>
@@ -283,7 +277,6 @@
     <button class="btn-secondary" onclick="exitGame()">← 홈으로</button>
   </div>
 
-  <!-- no questions -->
   <div class="game-overlay" id="no-questions-msg" style="display:none">
     <div style="font-size:3rem">⚠️</div>
     <div class="overlay-title" style="color:var(--yellow)">문제가 없어요!</div>
@@ -390,23 +383,46 @@ async function beginBodyDetect(){
 async function startCamera(){
   stopAllTracking();
   try{
-    const constraints={video:{width:{ideal:1280},height:{ideal:720},facingMode:'user'}};
-    videoStream=await navigator.mediaDevices.getUserMedia(constraints);
-    const vid=document.getElementById('webcam');
-    vid.srcObject=videoStream;
-    document.getElementById('webcam-container').style.display='block';
-    document.getElementById('game-bg').style.display='none';
-    await vid.play();
-    vid.onloadedmetadata=()=>{const cv=document.getElementById('canvas-overlay');cv.width=vid.videoWidth;cv.height=vid.videoHeight;};
-    setStatus('📷 카메라 연결됨');
-    await loadMediaPipeScripts();
-    await startPose();
+    let constraints = { video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' } };
+    try {
+        videoStream = await navigator.mediaDevices.getUserMedia(constraints);
+    } catch(fallbackErr) {
+        console.warn('고해상도 카메라 연결 실패, 기본 설정으로 재시도합니다...', fallbackErr);
+        constraints = { video: { facingMode: 'user' } };
+        videoStream = await navigator.mediaDevices.getUserMedia(constraints);
+    }
+
+    const vid = document.getElementById('webcam');
+    vid.srcObject = videoStream;
+    document.getElementById('webcam-container').style.display = 'block';
+    document.getElementById('game-bg').style.display = 'none';
+
+    vid.onloadedmetadata = async () => {
+        const cv = document.getElementById('canvas-overlay');
+        cv.width = vid.videoWidth;
+        cv.height = vid.videoHeight;
+        await vid.play();
+        setStatus('📷 카메라 연결됨');
+        await loadMediaPipeScripts();
+        await startPose();
+    };
   }catch(err){
-    console.warn('Camera error:',err.name,err.message);
-    const msgs={NotAllowedError:'📷 카메라 권한이 거부됐어요. 브라우저 설정에서 허용해주세요.',NotFoundError:'📷 카메라를 찾을 수 없습니다.',NotReadableError:'📷 카메라가 다른 앱에서 사용 중입니다. 닫고 다시 시도하세요.',OverconstrainedError:'📷 카메라 해상도 문제 — 마우스 모드로 전환합니다.'};
-    setStatus(msgs[err.name]||`📷 카메라 오류 (${err.name}) — 마우스 모드`);
-    document.getElementById('detect-status').textContent='카메라 오류 — 마우스 모드로 진행합니다';
-    setTimeout(()=>skipToGame(),2000);
+    console.warn('Camera final error:', err.name, err.message);
+    const msgs = {
+        NotAllowedError: '📷 카메라 권한이 거부됐어요. 브라우저 설정에서 허용해주세요.',
+        NotFoundError: '📷 기기에서 카메라를 찾을 수 없습니다.',
+        NotReadableError: '📷 카메라를 사용할 수 없습니다. (다른 앱 사용 중이거나 접근 불가)',
+        OverconstrainedError: '📷 기기가 지원하지 않는 카메라 설정입니다.'
+    };
+    const errorMsg = msgs[err.name] || `📷 카메라 연결 오류 (${err.name})`;
+
+    setStatus(errorMsg);
+    const statusText = document.getElementById('detect-status');
+    statusText.textContent = errorMsg + ' (2초 후 마우스/터치 모드로 전환됩니다)';
+    statusText.style.color = 'var(--pink)';
+    document.getElementById('body-guide').style.borderColor = 'var(--pink)';
+
+    setTimeout(() => skipToGame(), 2000);
   }
 }
 
